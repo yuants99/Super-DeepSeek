@@ -195,13 +195,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate,
     }
 
     private func scheduleCleanupAfterExit() {
-        let quoted = residualPaths().map { "\"\($0)\"" }.joined(separator: " ")
+        let paths = residualPaths()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/nohup")
         process.arguments = [
             "/bin/sh", "-c",
-            "sleep 5; rm -rf \(quoted); echo done >> /tmp/ds-wipe.log",
-        ]
+            "sleep 5; rm -rf \"$@\"",
+            "_",
+        ] + paths
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         try? process.run()
@@ -225,8 +226,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate,
             decisionHandler(.allow, preferences)
             return
         }
-        // 外部链接交给系统默认浏览器，App 内始终停留在本地页面。
-        NSWorkspace.shared.open(url)
+        // 外部链接只放行 http/https/mailto 交给系统默认应用，App 内始终停留在本地页面。
+        if isExternalWebURL(url) {
+            NSWorkspace.shared.open(url)
+        }
         decisionHandler(.cancel, preferences)
     }
 
@@ -257,11 +260,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate,
         download.delegate = self
     }
 
-    // 页面里的 target=_blank / window.open 一律交给系统浏览器。
+    // 页面里的 target=_blank / window.open 只放行外部网页链接交给系统浏览器。
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView?
     {
-        if let url = navigationAction.request.url, !isAppURL(url) {
+        if let url = navigationAction.request.url, !isAppURL(url), isExternalWebURL(url) {
             NSWorkspace.shared.open(url)
         }
         return nil
@@ -352,6 +355,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate,
         guard url.isFileURL else { return false }
         let path = url.standardizedFileURL.path
         return path == webRoot.path || path.hasPrefix(webRoot.path + "/")
+    }
+
+    private func isExternalWebURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        return scheme == "http" || scheme == "https" || scheme == "mailto"
     }
 
     private func fail(_ message: String) {

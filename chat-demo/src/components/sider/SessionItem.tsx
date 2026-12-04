@@ -5,12 +5,14 @@ import {
   IconDownloadOutline16,
   IconEditOutline16,
   IconEllipsisOutline16,
+  IconHandoffOutline16,
   IconMemoryOutline16,
   IconSettingsOutline16,
   IconTrashOutline16,
 } from '../base/icons.js'
 import { renameSession, selectSession } from '../../services/chat/store.js'
 import { SessionExportDialog } from './SessionExportDialog.js'
+import { SessionHandoffModal } from './SessionHandoffModal.js'
 import { SessionSettingsDialog } from '../session/SessionSettingsDialog.js'
 import { MemorySummaryModal } from '../settings/MemorySummaryModal.js'
 import { ensureApiKey } from '../settings/settingsDialogState.js'
@@ -32,6 +34,7 @@ export const SessionItem = memo(function SessionItem({
   const t = useTranslate()
   const [editing, setEditing] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [handoffOpen, setHandoffOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [memorySummaryOpen, setMemorySummaryOpen] = useState(false)
   const displayTitle = session.title || t('untitledChat')
@@ -102,6 +105,16 @@ export const SessionItem = memo(function SessionItem({
               onSelect: () => setExporting(true),
             },
             {
+              key: 'handoff',
+              label: t('sessionItemMenuHandoffOption'),
+              icon: <IconHandoffOutline16 />,
+              onSelect: () => {
+                if (ensureApiKey()) {
+                  setHandoffOpen(true)
+                }
+              },
+            },
+            {
               key: 'delete',
               label: t('delete'),
               icon: <IconTrashOutline16 />,
@@ -117,6 +130,13 @@ export const SessionItem = memo(function SessionItem({
       </div>
       {exporting ? (
         <SessionExportDialog sessionId={session.id} onClose={() => setExporting(false)} />
+      ) : null}
+      {handoffOpen ? (
+        <SessionHandoffModal
+          sessionId={session.id}
+          sessionTitle={displayTitle}
+          onClose={() => setHandoffOpen(false)}
+        />
       ) : null}
       {settingsOpen ? (
         <SessionSettingsDialog sessionId={session.id} onClose={() => setSettingsOpen(false)} />

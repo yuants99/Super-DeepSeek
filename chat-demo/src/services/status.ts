@@ -1,3 +1,5 @@
+import { isWebUrl } from '../utils/url.js'
+
 export type IncidentState = 'resolved' | 'investigating' | 'identified' | 'monitoring' | 'unknown'
 
 export type StatusIncident = {
@@ -41,7 +43,10 @@ const plainText = (value: string): string =>
 const parseIncidentState = (description: string): IncidentState => {
   const match = /Status:\s*(resolved|investigating|identified|monitoring)/i.exec(description)
   const value = match?.[1]?.toLowerCase()
-  return value === 'resolved' || value === 'investigating' || value === 'identified' || value === 'monitoring'
+  return value === 'resolved' ||
+    value === 'investigating' ||
+    value === 'identified' ||
+    value === 'monitoring'
     ? value
     : 'unknown'
 }
@@ -60,9 +65,10 @@ export const parseStatusFeed = (xml: string): ServiceStatus => {
       .split(/[,，、]/)
       .map((part) => part.trim())
       .filter(Boolean)
+    const rawLink = item.querySelector('link')?.textContent?.trim() ?? ''
     return {
       title: plainText(item.querySelector('title')?.textContent ?? ''),
-      link: item.querySelector('link')?.textContent?.trim() ?? '',
+      link: isWebUrl(rawLink) ? rawLink : '',
       date: Date.parse(item.querySelector('pubDate')?.textContent ?? '') || 0,
       state: parseIncidentState(description),
       description: description

@@ -671,3 +671,23 @@ export const IconMemoryOutline16 = () => (
     <path d="M12.5 11.2v2.4M11.3 12.4h2.4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
   </svg>
 )
+
+export const IconHandoffOutline16 = () => (
+  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path
+      d="M9.2 2.2H4.4c-.88 0-1.6.72-1.6 1.6v8.4c0 .88.72 1.6 1.6 1.6h7.2c.88 0 1.6-.72 1.6-1.6V7.6"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M8.8 7.2 13.8 2.2M10.4 2.2h3.4v3.4"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path d="M5.4 6.6h2.6M5.4 9.5h4.8" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+  </svg>
+)

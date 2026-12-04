@@ -24,6 +24,7 @@ import {
   useSettings,
 } from '../settings.js'
 import { estimatePathTokens } from '../tokenEstimate.js'
+import { COMPRESSION_LEVELS, computeCompressionMaxTokens } from './compaction.js'
 import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
 import * as db from './db.js'
 import {
@@ -490,7 +491,7 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
           set((state) => ({
             sessionCache: { ...state.sessionCache, [id]: { ...session, chatSettings: settings } },
           }))
-                  persist(id)
+          persist(id)
         }
       }
       if (session !== stored) {
@@ -687,16 +688,12 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
  * 客户端上下文压缩：保留最近 6 轮，把更早的轮次压成一段要点，随 system 一起重新注入。
  * 原始消息不删除，界面与导出仍是完整历史；只影响下一次请求携带的上下文。
  */
-const COMPRESSION_LEVELS = {
-  light: { ratio: 0.12, cap: 6000, label: '轻' },
-  balanced: { ratio: 0.08, cap: 4000, label: '均衡' },
-  aggressive: { ratio: 0.05, cap: 2500, label: '激进' },
-} as const
-
 const SUMMARY_SYSTEM_PROMPT =
   '你是一个对话压缩器。请把用户提供的完整对话压缩成一份可继续工作的摘要，后续模型会把它当作背景资料。' +
   '必须保留：用户目标与偏好、关键事实与结论、代码/文件/网址引用、已确认的决定、未完成事项。' +
   '删除寒暄、重复与无关内容；不要编造未出现的信息，不确定的内容标注“不确定”。用简洁的中文分条输出。'
+
+const compressingSessions = new Set<string>()
 
 /**
  * 上下文压缩：把当前完整对话交给模型生成摘要（触发时上下文仍在上限内，输入大多命中缓存），
@@ -706,6 +703,9 @@ const SUMMARY_SYSTEM_PROMPT =
 export const compressSession = async (
   sessionId: string
 ): Promise<{ droppedRounds: number } | null> => {
+  if (compressingSessions.has(sessionId)) {
+    return null
+  }
   const session = getSession(sessionId)
   if (!session) {
     return null
@@ -719,53 +719,55 @@ export const compressSession = async (
   if (!settings.apiKey) {
     throw new Error('Missing API key')
   }
-  const level = settings.modelSettings.compression
-  const config = COMPRESSION_LEVELS[level]
-  const inputTokens = estimatePathTokens(path)
-  const maxTokens = Math.min(
-    config.cap,
-    Math.max(512, Math.round(inputTokens * config.ratio))
-  )
-  const question: UserMessage = {
-    id: 'compression-request',
-    role: 'user',
-    content: '请按系统要求总结以上全部对话，输出可直接作为后续背景的摘要。',
-    files: [],
-    createdAt: Date.now(),
-  }
-  const messages = toRequestMessages(path, question, undefined, false)
-  const controller = new AbortController()
-  let text = ''
-  for await (const event of streamMessage(
-    settings.apiKey,
-    {
-      model: settings.modelSettings.model,
-      system: SUMMARY_SYSTEM_PROMPT,
-      messages,
-      thinking: { type: 'disabled' },
-      tools: [],
-      max_tokens: maxTokens,
-    },
-    controller.signal
-  )) {
-    if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-      text += event.delta.text
+  compressingSessions.add(sessionId)
+  try {
+    const level = settings.modelSettings.compression
+    const config = COMPRESSION_LEVELS[level]
+    const inputTokens = estimatePathTokens(path)
+    const maxTokens = computeCompressionMaxTokens(inputTokens, level)
+    const question: UserMessage = {
+      id: 'compression-request',
+      role: 'user',
+      content: '请按系统要求总结以上全部对话，输出可直接作为后续背景的摘要。',
+      files: [],
+      createdAt: Date.now(),
     }
+    const messages = toRequestMessages(path, question, undefined, false)
+    const controller = new AbortController()
+    let text = ''
+    for await (const event of streamMessage(
+      settings.apiKey,
+      {
+        model: settings.modelSettings.model,
+        system: SUMMARY_SYSTEM_PROMPT,
+        messages,
+        thinking: { type: 'disabled' },
+        tools: [],
+        max_tokens: maxTokens,
+      },
+      controller.signal
+    )) {
+      if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+        text += event.delta.text
+      }
+    }
+    const digest = text.trim()
+    if (!digest) {
+      throw new Error('Empty summary')
+    }
+    const cutoff = path[path.length - 1]
+    const compaction = {
+      upToMessageId: cutoff.id,
+      digest: `【压缩档位：${config.label} · 模型生成摘要】\n${digest}`,
+      droppedRounds: rounds,
+      createdAt: Date.now(),
+    }
+    updateSession(sessionId, (value) => ({ ...value, compaction }))
+    persist(sessionId)
+    return { droppedRounds: rounds }
+  } finally {
+    compressingSessions.delete(sessionId)
   }
-  const digest = text.trim()
-  if (!digest) {
-    throw new Error('Empty summary')
-  }
-  const cutoff = path[path.length - 1]
-  const compaction = {
-    upToMessageId: cutoff.id,
-    digest: `【压缩档位：${config.label} · 模型生成摘要】\n${digest}`,
-    droppedRounds: rounds,
-    createdAt: Date.now(),
-  }
-  updateSession(sessionId, (value) => ({ ...value, compaction }))
-  persist(sessionId)
-  return { droppedRounds: rounds }
 }
 
 export const clearCompaction = (sessionId: string) => {
