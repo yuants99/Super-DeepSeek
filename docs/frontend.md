@@ -62,7 +62,7 @@
 | 目录 | 核心组件与职责 |
 | --- | --- |
 | `sider/` | 侧栏布局（桌面固定/折叠态 + 移动端抽屉）、按时间分组的 `SessionItem`（含三点菜单：对话设置、记忆总结、重命名、本地存档导出、通用摘要导出、删除）、`SessionHandoffModal`、配置式快速切换、服务可用性弹窗、峰谷时段角标 |
-| `session/` | `SessionView`、`Welcome` 欢迎页、`SessionSettingsDialog`（每对话独立设置面板）与 `NewChatSettingsModal`（开启新对话前置配置） |
+| `session/` | `SessionView`、`Welcome` 欢迎页、`SessionSettingsDialog`（每对话独立设置面板）与 `NewChatSettingsModal`（开启新对话前置配置及从其他对话平台导入背景摘要并自动生成标题） |
 | `chatInput/` | 自适应 `ChatInput`（IME 组合保护、快捷设置条、窄屏自动折叠、附件拖拽/粘贴、语音输入与频谱）、`SessionStatsBar`（耗时/TTFT/TPS、Token 与花费、上下文环形进度及压缩/取消压缩） |
 | `messages/` | `MessageList`（rAF 贴底跟随与版本切换锚点保持）、`UserMessage`、`AssistantMessage`、`ReplyArea`（思考与搜索步骤折叠区）、`BranchSwitcher`、`CompactionCard`（可展开压缩摘要卡片）、复制与朗读按钮 |
 | `settings/` | `SettingsDialog`（配置式 / 通用 / 我的 / 个性化 / 模型 / 计费中心 / API Key / 数据管理 / 关于）、`ExportDialog`（多条件筛选导出向导）、`ImportWizard`（冲突比对与逐项合并向导）、`MemorySummaryModal`、`BillingCenter` |

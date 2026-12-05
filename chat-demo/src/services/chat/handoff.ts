@@ -12,6 +12,8 @@ import { getContextRounds, toRequestMessages } from './reply.js'
 import { useChatStore } from './store.js'
 import type { AssistantMessage, Session, UserMessage } from './types.js'
 
+export const HANDOFF_CUSTOM_NOTE_LIMIT = 500
+
 export type HandoffPreviewInfo = {
   title: string
   rounds: number
@@ -155,7 +157,7 @@ export const buildHandoffFilename = (title: string, now = new Date()): string =>
   return `${safe || 'deepseek-chat'}-handoff-${date}.md`
 }
 
-const handoffSystemPrompt = (locale: Locale, earlierDigest: string) => {
+const handoffSystemPrompt = (locale: Locale, earlierDigest: string, customInstruction: string) => {
   const zh = locale !== 'en-US'
   const base = zh
     ? [
@@ -170,7 +172,7 @@ const handoffSystemPrompt = (locale: Locale, earlierDigest: string) => {
         '- 删除寒暄、重复确认与无效试错过程。',
         '- 严禁编造对话中未出现的信息；不确定的内容必须明确标注「不确定」或「待确认」。',
         '- 直接使用 Markdown 二级/三级标题（`##`、`###`）和列表输出摘要正文，不要输出任何客套开场白或结束语。',
-      ].join('\n')
+      ]
     : [
         'You are a Cross-Platform Conversation Handoff Summarizer. The user will paste this summary into a brand-new session on another AI assistant to continue working.',
         'Compress the provided conversation into a clear, self-contained, structured Markdown summary so a fresh LLM with zero prior context can seamlessly pick up where the user left off.',
@@ -183,12 +185,22 @@ const handoffSystemPrompt = (locale: Locale, earlierDigest: string) => {
         '- Omit small talk, repetition, and dead-end noise.',
         '- Never fabricate details not present in the conversation; mark anything unverified as "Uncertain" or "Needs confirmation".',
         '- Output the Markdown body directly using `##` / `###` headings and bullet points, with no introductory or closing filler.',
-      ].join('\n')
+      ]
 
-  if (!earlierDigest) {
-    return base
+  const parts = [base.join('\n')]
+  if (customInstruction) {
+    parts.push(
+      zh
+        ? `【用户附加要求（最高优先级）】\n${customInstruction}\n请严格按用户的上述要求调整取舍：用户强调的重点必须详细保留，用户要求忽略的内容直接省略。`
+        : `[User Custom Focus (Highest Priority)]\n${customInstruction}\nStrictly follow the user's guidance above: prioritize and preserve what they emphasized, and omit what they asked to ignore.`
+    )
   }
-  return `${base}\n\n${zh ? '较早对话摘要（请一并整合）：' : 'Earlier conversation summary (integrate into the final summary):'}\n${earlierDigest}`
+  if (earlierDigest) {
+    parts.push(
+      `${zh ? '较早对话摘要（请一并整合）：' : 'Earlier conversation summary (integrate into the final summary):'}\n${earlierDigest}`
+    )
+  }
+  return parts.join('\n\n')
 }
 
 /** 流式生成通用交接摘要；不写入原会话，可随时通过 AbortSignal 中断。 */
@@ -196,12 +208,14 @@ export const generateSessionHandoff = async ({
   sessionId,
   level,
   locale,
+  customInstruction = '',
   signal,
   onStreamText,
 }: {
   sessionId: string
   level: CompressionLevel
   locale: Locale
+  customInstruction?: string
   signal: AbortSignal
   onStreamText: (rawSummary: string) => void
 }): Promise<HandoffGenerateResult> => {
@@ -236,14 +250,15 @@ export const generateSessionHandoff = async ({
       ? estimatePathTokens(history) + Math.ceil(earlierDigest.length / 2)
       : fullTokens
   const maxTokens = computeCompressionMaxTokens(inputTokens, level)
+  const note = customInstruction.trim().slice(0, HANDOFF_CUSTOM_NOTE_LIMIT)
 
   const zh = locale !== 'en-US'
   const question: UserMessage = {
     id: 'handoff-export-request',
     role: 'user',
     content: zh
-      ? '请严格按照系统提示的要求，总结以上对话，输出一份可直接交给其他 AI 模型续聊的结构化 Markdown 摘要。'
-      : 'Following the system instructions strictly, summarize the conversation above into a structured Markdown handoff summary ready for another AI assistant.',
+      ? `请严格按照系统提示的要求，总结以上对话，输出一份可直接交给其他 AI 模型续聊的结构化 Markdown 摘要。${note ? `\n\n我的额外要求：${note}` : ''}`
+      : `Following the system instructions strictly, summarize the conversation above into a structured Markdown handoff summary ready for another AI assistant.${note ? `\n\nAdditional instruction: ${note}` : ''}`,
     files: [],
     createdAt: Date.now(),
   }
@@ -258,7 +273,7 @@ export const generateSessionHandoff = async ({
     apiKey,
     {
       model,
-      system: handoffSystemPrompt(locale, earlierDigest),
+      system: handoffSystemPrompt(locale, earlierDigest, note),
       messages,
       thinking: { type: 'disabled' },
       tools: [],
@@ -301,5 +316,151 @@ export const generateSessionHandoff = async ({
     inputTokens,
     model,
     createdAt: Date.now(),
+  }
+}
+
+/** 供用户复制到其他 AI 对话平台的一键总结引导提示词。 */
+export const getExternalSummarizePrompt = (locale: Locale): string =>
+  locale !== 'en-US'
+    ? [
+        '请将我们上面的全部对话总结成一份结构化的 Markdown 交接摘要，我将把它带到另一个 AI 客户端中继续对话。',
+        '请包含以下部分（有则写，无则略过，严禁编造）：',
+        '1. **核心目标与背景约束**（我想解决什么问题、技术栈/前提条件/偏好）',
+        '2. **已确认的事实与结论**（最终方案、已排除或否决的思路及原因）',
+        '3. **关键细节与产物**（文件名、关键代码/命令、配置参数、链接或报错信息）',
+        '4. **当前进度与待办事项**（已完成到哪一步、接下来还要做什么、未决问题）',
+        '请直接输出摘要正文，无需额外寒暄。',
+      ].join('\n')
+    : [
+        'Please summarize our entire conversation above into a structured Markdown handoff document so I can continue it in another AI client.',
+        'Include the following sections where applicable (never fabricate details):',
+        '1. **Goals & Constraints** (problem to solve, tech stack, preferences, rules)',
+        '2. **Confirmed Facts & Decisions** (chosen approach, rejected options and why)',
+        '3. **Key Artifacts & Details** (file paths, code/commands, configs, URLs, core errors)',
+        '4. **Progress & Next Steps** (what is done, what remains, open questions)',
+        'Output the summary directly without extra pleasantries.',
+      ].join('\n')
+
+/** 清理导入文本末尾可能附带的空白续写占位提示，保留核心上下文。 */
+export const normalizeImportedSummary = (raw: string): string =>
+  raw
+    .trim()
+    .replace(
+      /\n+---\n+>\s*\*\*(?:我的后续需求 \/ 新问题|My Next Request \/ Follow-up)\*\*[\s\S]*$/i,
+      ''
+    )
+    .trim()
+
+/** 从外部导入文本推导本地兜底标题（无 API Key 或请求失败时使用）。 */
+export const inferFallbackTitle = (raw: string, locale: Locale): string => {
+  const zh = locale !== 'en-US'
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+
+  for (const line of lines) {
+    const handoffMatch = /^#\s*(?:对话背景摘要|Conversation Summary)[:：]\s*(.+)$/i.exec(line)
+    if (handoffMatch?.[1]?.trim()) {
+      return handoffMatch[1].trim().slice(0, 48)
+    }
+  }
+  for (const line of lines) {
+    if (
+      line.startsWith('>') ||
+      line === '---' ||
+      /^[-*]\s*\*\*(?:导出时间|原始规模|Exported at|Source size)/i.test(line)
+    ) {
+      continue
+    }
+    const clean = line
+      .replace(/^#+\s*/, '')
+      .replace(/[*_`[\]]/g, '')
+      .trim()
+    if (clean) {
+      return clean.slice(0, 32)
+    }
+  }
+  return zh ? '导入的对话' : 'Imported chat'
+}
+
+/** 调用模型为外部导入的对话摘要生成简洁标题；无 Key 或失败时自动降级为本地提炼标题。 */
+export const generateTitleFromSummary = async ({
+  content,
+  apiKey,
+  locale,
+  signal,
+}: {
+  content: string
+  apiKey: string | null
+  locale: Locale
+  signal?: AbortSignal
+}): Promise<string> => {
+  const trimmed = content.trim()
+  const fallback = inferFallbackTitle(trimmed, locale)
+  if (!apiKey || !trimmed) {
+    return fallback
+  }
+  const settings = useSettings.getState()
+  const zh = locale !== 'en-US'
+  const excerpt = trimmed.slice(0, 6000)
+  const startedAt = Date.now()
+  let titleText = ''
+  let latestUsage: MessageUsage | undefined
+
+  try {
+    for await (const event of streamMessage(
+      apiKey,
+      {
+        model: settings.modelSettings.model,
+        system: zh
+          ? '你是一个标题生成器。请根据用户提供的对话摘要，提炼一个简短、准确、能概括主题的中文或对应语言对话标题（4～18个字）。只输出标题本身，不要加引号、书名号或句号。'
+          : 'You are a title generator. Summarize the provided conversation context into a concise, descriptive chat title (3–8 words). Output only the title text without quotes or trailing punctuation.',
+        messages: [
+          {
+            role: 'user',
+            content: zh
+              ? `请为以下导入的对话背景生成一个简短标题：\n\n${excerpt}`
+              : `Generate a concise title for this imported conversation context:\n\n${excerpt}`,
+          },
+        ],
+        thinking: { type: 'disabled' },
+        tools: [],
+        max_tokens: 48,
+      },
+      signal ?? new AbortController().signal
+    )) {
+      if (event.type === 'message_start' && event.message.usage) {
+        latestUsage = event.message.usage
+      } else if (event.type === 'message_delta' && event.usage) {
+        latestUsage = event.usage
+      } else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+        titleText += event.delta.text
+      }
+    }
+    if (latestUsage && !useChatStore.getState().privacyMode) {
+      const synthetic: AssistantMessage = {
+        id: createId(),
+        role: 'assistant',
+        createdAt: startedAt,
+        model: settings.modelSettings.model,
+        prefix: false,
+        status: 'done',
+        blocks: [],
+        usage: latestUsage,
+      }
+      recordUsage('handoff-import-title', synthetic)
+    }
+    const clean = titleText
+      .trim()
+      .replace(/^["'“”《》【】「」]+|["'“”《》【】「」。.!！]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .slice(0, 60)
+    return clean || fallback
+  } catch {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError')
+    }
+    return fallback
   }
 }

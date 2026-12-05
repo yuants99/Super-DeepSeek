@@ -870,6 +870,89 @@ export const beginConfiguredNewChat = (settings: import('./types.js').SessionCha
   trimSessionCache()
 }
 
+/** 从其他对话平台导入背景摘要创建新对话：置顶折叠摘要卡片并直接写入标题与对话设置。 */
+export const createImportedSession = ({
+  title,
+  digest,
+  chatSettings,
+  locale,
+}: {
+  title: string
+  digest: string
+  chatSettings: import('./types.js').SessionChatSettings
+  locale: 'zh-CN' | 'en-US'
+}): string | null => {
+  if (get().importingHistory || !get().ready) {
+    return null
+  }
+  if (get().privacyMode) {
+    clearPrivacySessions()
+  }
+  pendingNewChatSettings = null
+  const now = Date.now()
+  const zh = locale !== 'en-US'
+  const userId = createId()
+  const assistantId = createId()
+  const anchorUser: UserMessage = {
+    id: userId,
+    role: 'user',
+    parentId: null,
+    selectedChildId: assistantId,
+    content: zh
+      ? '已从其他对话平台导入历史背景摘要。'
+      : 'Imported conversation summary from another AI platform.',
+    files: [],
+    createdAt: now,
+  }
+  const anchorAssistant: AssistantMessage = {
+    id: assistantId,
+    role: 'assistant',
+    parentId: userId,
+    createdAt: now,
+    model: null,
+    prefix: false,
+    status: 'done',
+    blocks: [
+      {
+        type: 'text',
+        text: zh
+          ? '已载入外部对话摘要作为前置背景。点开下方卡片可查看完整内容，你可以直接在输入框继续提问。'
+          : 'External conversation summary loaded as context. Expand the card below to review it, or continue chatting directly.',
+      },
+    ],
+  }
+  const appliedSettings: import('./types.js').SessionChatSettings = {
+    ...chatSettings,
+    safety: { ...chatSettings.safety },
+  }
+  const session: Session = {
+    id: createId(),
+    title: title.trim(),
+    createdAt: now,
+    updatedAt: now,
+    rootMessageId: userId,
+    messages: [anchorUser, anchorAssistant],
+    chatSettings: appliedSettings,
+    compaction: {
+      upToMessageId: assistantId,
+      digest: digest.trim(),
+      droppedRounds: 1,
+      createdAt: now,
+    },
+    ...(get().privacyMode ? { privacy: true } : {}),
+  }
+  applyChatSettings(appliedSettings)
+  touchSession(session.id)
+  set((state) => ({
+    sessions: [toSessionSummary(session), ...state.sessions],
+    sessionCache: { ...state.sessionCache, [session.id]: session },
+    activeId: session.id,
+  }))
+  persist(session.id)
+  trimSessionCache()
+  return session.id
+}
+
 export const selectSession = (id: string) => {
   if (!get().importingHistory && get().sessions.some((session) => session.id === id)) {
     pendingNewChatSettings = null

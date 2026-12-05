@@ -2,6 +2,7 @@ import clsx from 'clsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslate, type TranslationKey } from '../../i18n/index.js'
 import {
+  HANDOFF_CUSTOM_NOTE_LIMIT,
   buildHandoffFilename,
   composeHandoffMarkdown,
   generateSessionHandoff,
@@ -18,6 +19,7 @@ import { IconCheckOutline16, IconCopyOutline16, IconDownloadOutline16 } from '..
 import { Modal } from '../base/Modal.js'
 import { Select } from '../base/Select.js'
 import { Switch } from '../base/Switch.js'
+import { VoiceInputButton } from '../base/VoiceInputButton.js'
 import { showToast } from '../base/toastState.js'
 import { Markdown } from '../markdown/Markdown.js'
 import styles from './SessionHandoffModal.module.css'
@@ -50,6 +52,7 @@ export const SessionHandoffModal = ({
   const [info, setInfo] = useState<HandoffPreviewInfo | null>(null)
   const [infoLoaded, setInfoLoaded] = useState(false)
   const [level, setLevel] = useState<CompressionLevel>(defaultCompression)
+  const [customNote, setCustomNote] = useState('')
   const [includePrompt, setIncludePrompt] = useState(true)
   const [templateLocale, setTemplateLocale] = useState<Locale>(appLocale)
 
@@ -159,6 +162,7 @@ export const SessionHandoffModal = ({
         sessionId,
         level,
         locale: templateLocale,
+        customInstruction: customNote,
         signal: controller.signal,
         onStreamText: (text) => {
           if (!controller.signal.aborted) {
@@ -288,6 +292,40 @@ export const SessionHandoffModal = ({
             </button>
           )
         })}
+      </div>
+
+      <div className={styles.noteSection}>
+        <div className={styles.noteHead}>
+          <span className={styles.sectionTitle}>{t('handoffCustomNoteLabel')}</span>
+          <div className={styles.noteHeadRight}>
+            <VoiceInputButton
+              onText={(text) =>
+                setCustomNote((prev) =>
+                  `${prev}${prev.trim() ? ' ' : ''}${text}`.slice(0, HANDOFF_CUSTOM_NOTE_LIMIT)
+                )
+              }
+            />
+            <span
+              className={clsx(
+                styles.noteCounter,
+                customNote.length >= HANDOFF_CUSTOM_NOTE_LIMIT && styles.noteCounterLimit
+              )}
+            >
+              {customNote.length}/{HANDOFF_CUSTOM_NOTE_LIMIT}
+            </span>
+          </div>
+        </div>
+        <textarea
+          className={styles.noteInput}
+          rows={2}
+          maxLength={HANDOFF_CUSTOM_NOTE_LIMIT}
+          disabled={generating}
+          value={customNote}
+          placeholder={t('handoffCustomNotePlaceholder')}
+          aria-label={t('handoffCustomNoteLabel')}
+          onChange={(event) => setCustomNote(event.target.value)}
+        />
+        <div className={styles.noteHint}>{t('handoffCustomNoteHint')}</div>
       </div>
 
       <div className={styles.optionsBar}>

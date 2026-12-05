@@ -98,6 +98,64 @@
   line-height: 16px;
 }
 
+.noteSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.noteHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.noteHeadRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.noteCounter {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.noteCounterLimit {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.noteHint {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.noteInput {
+  width: 100%;
+  padding: 8px 11px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background-color: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  resize: none;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.noteInput:focus {
+  border-color: var(--dsw-alias-brand-primary);
+}
+
+.noteInput:disabled {
+  opacity: 0.6;
+}
+
 .optionsBar {
   display: flex;
   align-items: center;
